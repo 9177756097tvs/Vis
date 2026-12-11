@@ -167,3 +167,15 @@ adapter interface, the tests, and the ideas that were tried and rejected. Workin
 ## License
 
 [MIT](LICENSE): free to use, change and share.
+
+## ☕ Buy me a coffee
+
+Vis is free and open source, and it stays that way. If it helped you learn something or made you money, a coffee keeps it going.
+
+**EVM address** (Ethereum, Arbitrum, Base, BNB Chain, Polygon and other EVM networks):
+
+```
+0x69f554d1156e58dd260572a64e300d3d81accd77
+```
+
+Thank you! ⭐ Starring the repo helps too.
