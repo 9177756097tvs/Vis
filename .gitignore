@@ -1,0 +1,21 @@
+# secrets - never commit these
+*_keys.txt
+.env
+
+# runtime data
+vis_data/
+data5m/
+logs/
+*.log
+lighter_test_result.json
+vis_model_prev.json
+vis_model_candidate.json
+*.tmp
+
+# research output
+research/results/
+
+# python
+venv/
+__pycache__/
+*.pyc

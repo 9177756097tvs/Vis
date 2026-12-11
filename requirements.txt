@@ -1,0 +1,7 @@
+# The bot itself (vis.py) uses only the Python standard library (Python 3.10+).
+# These packages are for quarterly retraining, Lighter trading and the research backtest.
+numpy>=1.24
+pandas>=2.0
+scikit-learn>=1.2        # retraining; tested with 1.9
+lighter-sdk==1.3.2       # only needed when trading on Lighter; tested version
+matplotlib>=3.7          # optional: charts in research/backtest.py
