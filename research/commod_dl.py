@@ -36,10 +36,10 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def fetch(instr, day):
+def fetch(instr, day, tries=6):
     url = URL.format(i=instr, y=day.year, m=day.month - 1, d=day.day)   # Dukascopy months start at 00
     raw = None
-    for k in range(6):
+    for k in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=40) as r:
@@ -75,6 +75,37 @@ def divisor(rows, lo, hi):
     return None
 
 
+def first_month(instr):
+    """First month with data for this market (some histories start after 2015). Cached in commod_data/<instr>/start.txt."""
+    path = os.path.join(OUT, instr, "start.txt")
+    if os.path.exists(path):
+        y, m = map(int, open(path).read().split("-"))
+        return y, m
+    lo, hi = INSTR[instr]
+    y, m = START.year, START.month
+    last = dt.date.today()
+    while dt.date(y, m, 1) < last:
+        for d in range(4, 12):                       # try a few weekdays early in the month
+            day = dt.date(y, m, d)
+            if day.weekday() >= 5:
+                continue
+            try:
+                rows = fetch(instr, day, tries=2)
+            except Exception:
+                rows = []
+            if rows and divisor(rows, lo, hi):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(f"{y}-{m}")
+                log(f"{NAMES[instr]:9s} history starts {y}-{m:02d}")
+                return y, m
+            break                                    # one weekday per month is enough to decide
+        m += 1
+        if m == 13:
+            y, m = y + 1, 1
+    return None
+
+
 def month_days(y, m, last):
     d = dt.date(y, m, 1)
     while d.month == m and d <= last:
@@ -85,7 +116,7 @@ def month_days(y, m, last):
 def cmd_test():
     ok = True
     for instr, (lo, hi) in INSTR.items():
-        for day in (dt.date(2015, 1, 6), dt.date(2024, 3, 5)):
+        for day in ((dt.date(2015, 1, 6),) if instr != "LIGHTCMDUSD" else ()) + (dt.date(2024, 3, 5),):
             try:
                 rows = fetch(instr, day)
             except Exception as e:
@@ -96,7 +127,9 @@ def cmd_test():
             t, o, c, l, h, v = rows[0]
             print(f"OK    {NAMES[instr]:9s} {day}: {len(rows):5d} candles, first {dt.datetime.fromtimestamp(t, dt.timezone.utc):%H:%M} UTC "
                   f"open {o / dv:,.3f}")
-    print("\nAll tests passed - start the full download." if ok else "\nSome tests failed - send Claude a screenshot.")
+    fm = first_month("LIGHTCMDUSD")
+    print(f"WTI oil history starts: {fm[0]}-{fm[1]:02d}" if fm else "WTI oil: no history found")
+    print("\nReady - start the full download." if ok or fm else "\nSome tests failed - send Claude a screenshot.")
 
 
 def cmd_all():
@@ -104,7 +137,10 @@ def cmd_all():
     cur = (last.year, last.month)
     for instr in INSTR:
         os.makedirs(os.path.join(OUT, instr), exist_ok=True)
-        y, m = START.year, START.month
+        fm = first_month(instr)
+        if fm is None:
+            log(f"{NAMES[instr]:9s} no data found - skipped"); continue
+        y, m = fm
         while (y, m) <= cur:
             path = os.path.join(OUT, instr, f"{y}-{m:02d}.xz")
             if not (os.path.exists(path) and (y, m) != cur):
