@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Download 1-minute candles for GOLD, SILVER, WTI OIL and BRENT OIL from Dukascopy's free history,
-1 Jan 2015 -> yesterday, for the Vis commodities backtest. Only the Python standard library is used.
+Download 1-minute candles from Dukascopy's free history, 1 Jan 2015 -> yesterday, for the Vis backtest on
+gold, silver, WTI + Brent oil, US500, US100 and 7 forex pairs. Only the Python standard library is used.
 
   python3 commod_dl.py test      # 1 minute: checks that the data source works from this server
-  python3 commod_dl.py all       # full download (resumable; run it again if it stops)
+  python3 commod_dl.py auto      # EVERYTHING: download (up to 4 passes to fill gaps) + status + pack
+  python3 commod_dl.py all       # one download pass (resumable; run it again if it stops)
   python3 commod_dl.py status    # what has been downloaded so far
   python3 commod_dl.py pack      # makes commod_part_01.bin, _02 ... (each < 24 MB) to upload to Claude
 
@@ -20,10 +21,15 @@ import tarfile
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
-INSTR = {"XAUUSD": (800, 6000), "XAGUSD": (8, 150), "LIGHTCMDUSD": (5, 200), "BRENTCMDUSD": (5, 200)}
-NAMES = {"XAUUSD": "gold", "XAGUSD": "silver", "LIGHTCMDUSD": "WTI oil", "BRENTCMDUSD": "Brent oil"}
+# instrument: (lowest, highest plausible price) - used to recognise the price scale
+INSTR = {"XAUUSD": (800, 6000), "XAGUSD": (8, 150), "LIGHTCMDUSD": (5, 200), "BRENTCMDUSD": (5, 200),
+         "USA500IDXUSD": (1500, 9000), "USATECHIDXUSD": (3000, 32000),
+         "EURUSD": (0.8, 1.7), "GBPUSD": (1.0, 2.0), "USDJPY": (70, 200), "AUDUSD": (0.5, 1.2),
+         "USDCAD": (0.9, 1.7), "USDCHF": (0.6, 1.3), "NZDUSD": (0.45, 1.0)}
+NAMES = {"XAUUSD": "gold", "XAGUSD": "silver", "LIGHTCMDUSD": "WTI oil", "BRENTCMDUSD": "Brent oil",
+         "USA500IDXUSD": "US500", "USATECHIDXUSD": "US100", "EURUSD": "EURUSD", "GBPUSD": "GBPUSD",
+         "USDJPY": "USDJPY", "AUDUSD": "AUDUSD", "USDCAD": "USDCAD", "USDCHF": "USDCHF", "NZDUSD": "NZDUSD"}
 START = dt.date(2015, 1, 1)
 OUT = "commod_data"
 URL = "https://datafeed.dukascopy.com/datafeed/{i}/{y}/{m:02d}/{d:02d}/BID_candles_min_1.bi5"
@@ -36,23 +42,26 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def fetch(instr, day, tries=6):
+def download(instr, day, tries=7):
+    """Raw .bi5 bytes for one day (b"" if the day has no file). Waits politely when the server is busy."""
     url = URL.format(i=instr, y=day.year, m=day.month - 1, d=day.day)   # Dukascopy months start at 00
-    raw = None
+    err = ""
     for k in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=40) as r:
-                raw = r.read()
-            break
+                return r.read()
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                return []
-            time.sleep(3 * (k + 1))
-        except Exception:
-            time.sleep(3 * (k + 1))
-    if raw is None:
-        raise RuntimeError(f"could not download {url}")
+                return b""
+            err = f"HTTP {e.code}"
+        except Exception as e:
+            err = type(e).__name__
+        time.sleep([5, 10, 20, 40, 60, 90, 120][k])
+    raise RuntimeError(f"{err} for {url}")
+
+
+def parse(raw, day):
     if not raw:
         return []
     data = lzma.decompress(raw)
@@ -63,6 +72,10 @@ def fetch(instr, day, tries=6):
         if v > 0:
             out.append((base + t, o, c, l, h, v))
     return out
+
+
+def fetch(instr, day, tries=7):
+    return parse(download(instr, day, tries), day)
 
 
 def divisor(rows, lo, hi):
@@ -90,7 +103,7 @@ def first_month(instr):
             if day.weekday() >= 5:
                 continue
             try:
-                rows = fetch(instr, day, tries=2)
+                rows = fetch(instr, day, tries=5)      # patient: a busy server must not look like "no data"
             except Exception:
                 rows = []
             if rows and divisor(rows, lo, hi):
@@ -109,34 +122,33 @@ def first_month(instr):
 def month_days(y, m, last):
     d = dt.date(y, m, 1)
     while d.month == m and d <= last:
-        yield d
+        if d.weekday() != 5:                 # Saturday: every market here is closed
+            yield d
         d += dt.timedelta(days=1)
 
 
 def cmd_test():
     ok = True
+    day = dt.date(2024, 3, 5)
     for instr, (lo, hi) in INSTR.items():
-        for day in ((dt.date(2015, 1, 6),) if instr != "LIGHTCMDUSD" else ()) + (dt.date(2024, 3, 5),):
-            try:
-                rows = fetch(instr, day)
-            except Exception as e:
-                print(f"FAIL  {NAMES[instr]:9s} {day}: {e}"); ok = False; continue
-            dv = divisor(rows, lo, hi)
-            if not rows or not dv:
-                print(f"FAIL  {NAMES[instr]:9s} {day}: {len(rows)} candles, price scale not recognised"); ok = False; continue
-            t, o, c, l, h, v = rows[0]
-            print(f"OK    {NAMES[instr]:9s} {day}: {len(rows):5d} candles, first {dt.datetime.fromtimestamp(t, dt.timezone.utc):%H:%M} UTC "
-                  f"open {o / dv:,.3f}")
-    fm = first_month("LIGHTCMDUSD")
-    print(f"WTI oil history starts: {fm[0]}-{fm[1]:02d}" if fm else "WTI oil: no history found")
-    print("\nReady - start the full download." if ok or fm else "\nSome tests failed - send Claude a screenshot.")
+        try:
+            rows = fetch(instr, day, tries=3)
+        except Exception as e:
+            print(f"FAIL  {NAMES[instr]:9s} {day}: {e}"); ok = False; continue
+        dv = divisor(rows, lo, hi)
+        if not rows or not dv:
+            print(f"FAIL  {NAMES[instr]:9s} {day}: {len(rows)} candles, price scale not recognised"); ok = False; continue
+        t, o, c, l, h, v = rows[0]
+        print(f"OK    {NAMES[instr]:9s} {day}: {len(rows):5d} candles, open {o / dv:,.5g}")
+    print("\nAll tests passed - start the download." if ok else "\nSome tests failed - send Claude a screenshot.")
 
 
 def cmd_all():
     last = dt.date.today() - dt.timedelta(days=1)
     cur = (last.year, last.month)
+    total_missing = 0
     for instr in INSTR:
-        os.makedirs(os.path.join(OUT, instr), exist_ok=True)
+        os.makedirs(os.path.join(OUT, instr, "days"), exist_ok=True)
         fm = first_month(instr)
         if fm is None:
             log(f"{NAMES[instr]:9s} no data found - skipped"); continue
@@ -145,21 +157,53 @@ def cmd_all():
             path = os.path.join(OUT, instr, f"{y}-{m:02d}.xz")
             if not (os.path.exists(path) and (y, m) != cur):
                 days = list(month_days(y, m, last))
-                try:
-                    with ThreadPoolExecutor(4) as ex:
-                        parts = list(ex.map(lambda d: fetch(instr, d), days))
-                    rows = sorted(r for p in parts for r in p)
+                missing = 0
+                for d in days:                                   # one request at a time, keep each finished day
+                    dp = os.path.join(OUT, instr, "days", f"{d}.bi5")
+                    if os.path.exists(dp) and (d != last):
+                        continue
+                    try:
+                        raw = download(instr, d)
+                        with open(dp + ".tmp", "wb") as f:
+                            f.write(raw)
+                        os.replace(dp + ".tmp", dp)
+                    except Exception as e:
+                        missing += 1
+                        log(f"{NAMES[instr]:9s} {d}: {e}")
+                    time.sleep(0.3)
+                if missing:
+                    total_missing += missing
+                    log(f"{NAMES[instr]:9s} {y}-{m:02d}: {missing} day(s) still missing - next run fills them")
+                else:
+                    rows = []
+                    for d in days:
+                        dp = os.path.join(OUT, instr, "days", f"{d}.bi5")
+                        rows += parse(open(dp, "rb").read(), d)
+                    rows.sort()
                     blob = b"".join(REC_OUT.pack(*r) for r in rows)
                     with open(path + ".tmp", "wb") as f:
                         f.write(lzma.compress(blob, preset=6))
                     os.replace(path + ".tmp", path)
+                    if (y, m) != cur:
+                        for d in days:
+                            os.remove(os.path.join(OUT, instr, "days", f"{d}.bi5"))
                     log(f"{NAMES[instr]:9s} {y}-{m:02d}: {len(rows):,} candles")
-                except Exception as e:
-                    log(f"{NAMES[instr]:9s} {y}-{m:02d}: FAILED ({e}) - will retry on the next run")
             m += 1
             if m == 13:
                 y, m = y + 1, 1
-    log("download finished - now run:  python3 commod_dl.py status")
+    log(f"download pass finished ({total_missing} day(s) missing)")
+    return total_missing
+
+
+def cmd_auto():
+    for p in range(1, 5):
+        log(f"=== pass {p} ===")
+        if cmd_all() == 0:
+            break
+        time.sleep(300)
+    cmd_status()
+    cmd_pack()
+    log("ALL DONE")
 
 
 def cmd_status():
@@ -176,7 +220,7 @@ def cmd_status():
 def cmd_pack():
     tar = "commod_data.tar"
     with tarfile.open(tar, "w") as t:
-        t.add(OUT)
+        t.add(OUT, filter=lambda ti: None if "/days" in ti.name else ti)
     for old in glob.glob("commod_part_*.bin"):
         os.remove(old)
     n = 0
@@ -195,5 +239,5 @@ def cmd_pack():
 
 
 if __name__ == "__main__":
-    {"test": cmd_test, "all": cmd_all, "status": cmd_status, "pack": cmd_pack}.get(
+    {"test": cmd_test, "auto": cmd_auto, "all": cmd_all, "status": cmd_status, "pack": cmd_pack}.get(
         sys.argv[1] if len(sys.argv) > 1 else "", lambda: print(__doc__))()
