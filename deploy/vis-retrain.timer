@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Vis retraining on 1 Jan / 1 Apr / 1 Jul / 1 Oct at 03:00 (server time zone below)
+
+[Timer]
+OnCalendar=*-01,04,07,10-01 03:00:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

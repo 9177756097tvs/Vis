@@ -1,0 +1,13 @@
+[Unit]
+Description=Vis quarterly model retraining
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/venv/bin/python -u __DIR__/vis_retrain.py
+Nice=19
+IOSchedulingClass=idle
+MemoryHigh=300M

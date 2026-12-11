@@ -1,0 +1,15 @@
+[Unit]
+Description=Vis crypto breakout bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/venv/bin/python -u __DIR__/vis.py run
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
