@@ -106,6 +106,8 @@ The reference project ran the replay on 600 setups (score difference 0.00) and t
 | BTC 200-day trend filter (longs only above, shorts only below) | cut profit more than risk; shorts also made money in bull markets |
 | Trading at Bybit / Binance fees with real money | edge mostly eaten by fees: losing years in 2023-24, 39% deepest dip |
 | Longs only | $2,000 → $3,834 on Lighter: positive but weak. Longs + shorts is clearly better |
+| Gold, silver, oil, US500, US100, forex (11 years, 1-minute) | no edge: 7 trades in 11 years at score ≥ 0.6; at ≥ 0.3 $2,000 → $1,708, 36% dip |
+| Trading the 14 extra Lighter coins | 14 coins alone $2,000 → $2,607; with all 39 the gain vanishes at 0.06–0.10% slippage. They are used for training only |
 
 ## Ideas worth testing next
 

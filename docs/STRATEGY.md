@@ -11,7 +11,7 @@ This is the complete rule set, with enough detail to rebuild Vis from scratch. T
 | Instrument | USDT-margined perpetual futures (`1000PEPEUSDT` for PEPE) |
 | Candles | 5-minute, closed candles only. The live bot reads Bybit's public market data for every exchange |
 | History needed | 2,300 candles per coin (8 days) |
-| Training data | Binance USD-M 5-minute archive (data.binance.vision), Jan 2020 → yesterday. Volume is scaled to Bybit's level per coin (`RATIO` in `vis_retrain.py`), because the live bot reads Bybit volume |
+| Training data | Binance USD-M 5-minute archive (data.binance.vision), Jan 2020 → yesterday, for the 25 coins plus 14 training-only coins (ZEC HYPE LIT XMR VVV GRAM ENA STRK ZRO WLFI TRUMP MON PUMP XPL; v2.1). Volume is scaled to Bybit's level per coin (`RATIO` in `vis_retrain.py`; 0.37 for the extra coins), because the live bot reads Bybit volume |
 
 ## 2. The box
 

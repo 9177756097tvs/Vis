@@ -119,7 +119,7 @@ exchange's $10 minimum order, at most 3 trades open, never more than 3% at risk 
 ## Self-retraining
 
 A systemd timer runs `vis_retrain.py` at 03:00 on 1 January, April, July and October. It downloads new 5-minute
-candles from Binance's free public archive, rebuilds every setup since 2020, trains a new model and checks it:
+candles from Binance's free public archive, rebuilds every setup since 2020 (learning from 39 coins, trading 25), trains a new model and checks it:
 there must be enough data, and the share of setups it would trade must stay within 3× of the current model. Then it
 swaps the new model in, keeps the previous one for `/model rollback`, and sends you a summary with how the new
 approach did on the last 3 months it was not trained on. The run takes about an hour at low priority on a 1 GB server, and the bot keeps trading meanwhile.

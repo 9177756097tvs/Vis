@@ -10,13 +10,16 @@ Markets change, so Vis relearns from everything that has happened since January 
 
 ## What it does (`vis_retrain.py`)
 
-1. **Update data.** It downloads 5-minute USD-M futures candles for the 25 coins from Binance's free public archive
-   (`data.binance.vision`): monthly files for any new months, and daily files for the current month. Old months are kept in
-   `./data5m` (compressed), so later runs only fetch what is new.
+1. **Update data.** It downloads 5-minute USD-M futures candles from Binance's free public archive
+   (`data.binance.vision`) for the 25 traded coins **plus 14 training-only coins** (`TRAIN_ONLY`: ZEC HYPE LIT XMR VVV GRAM
+   ENA STRK ZRO WLFI TRUMP MON PUMP XPL): monthly files for any new months, and daily files for the current month. Old months
+   are kept in `./data5m` (compressed), so later runs only fetch what is new. LIT is used only from 23 Dec 2025 (`TRAIN_FROM`),
+   because before that Binance's LIT ticker was a different coin.
 2. **Build setups.** The research engine (`vis_engine.py`) rebuilds every breakout and breakdown since 2020 with its 23
-   features and its result in R (about 410,000 setups). Coins are built one at a time to keep memory low.
+   features and its result in R (about 506,000 setups from the 39 coins). Each coin is built in a short-lived helper
+   process, so memory is released after every coin. The extra coins only teach the model; the bot still trades the 25.
 3. **Check on unseen months.** It trains a model on everything except the last 91 days, then measures how the setups it would
-   pick in those 91 days actually did after costs. This is reported for information.
+   pick in those 91 days on the 25 traded coins actually did after costs. This is reported for information.
 4. **Train** the final model on all data and export it to JSON.
 5. **Safety gates.** The new model is rejected, and the old one kept, if:
    - the training set has fewer than 90% of the setups the current model was trained on (usually a download problem), or
@@ -30,7 +33,23 @@ Markets change, so Vis relearns from everything that has happened since January 
 
 On a 1 GB server the run takes about an hour, with about 300 MB of RAM plus swap (the installer adds 2 GB of swap on
 small servers). It runs at the lowest CPU and disk priority, and the service has `MemoryHigh=300M`, so the bot keeps trading normally.
-Measured on the reference server (Dec 2026): 54 minutes, 302 MB memory peak, 337 MB swap peak.
+Measured on the reference server (12 Dec 2026, 39-coin version): 62 minutes, 506,153 setups, 302 MB memory peak, 338 MB swap peak.
+
+## Why 39 coins (December 2026 test)
+
+Walk-forward, Jan 2021 – Dec 2026, Lighter costs, $2,000 start, 1-minute exits:
+
+| Setup | End balance | Deepest dip | Losing months |
+|---|---|---|---|
+| Learn from 25, trade 25 (v2) | $36,565 | 15.9% | 23 of 71 |
+| **Learn from 39, trade 25 (v2.1, used)** | **$39,251** | **13.7%** | **20 of 70** |
+| Learn from 39, trade 39 | $44,148 | 15.2% | 18 of 71 |
+| Same, extra coins at 0.06% slippage | $38,980 | | |
+| Same, extra coins at 0.10% slippage | $33,011 | | |
+| The 14 extra coins alone | $2,607 | | |
+
+Trading all 39 looks best on paper, but the extra coins are newer and thinner, so their real slippage is uncertain and the
+advantage disappears at 0.06–0.10%. Learning from them while trading the 25 liquid coins keeps most of the gain with less risk.
 
 ## Commands
 

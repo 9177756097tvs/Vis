@@ -2,7 +2,9 @@
 """
 Vis quarterly retraining (runs by itself on 1 Jan / 1 Apr / 1 Jul / 1 Oct via the vis-retrain timer).
 
-1. Updates 5-minute futures candles for the 25 coins from Binance's public archive (data.binance.vision), Jan 2020 -> yesterday.
+1. Updates 5-minute futures candles from Binance's public archive (data.binance.vision), Jan 2020 -> yesterday, for the 25 coins
+   the bot trades PLUS 14 extra Lighter coins that are used only as extra training examples (Dec 2026 test: more profit,
+   smaller dip than training on the 25 alone). The bot still trades only the 25.
    Only new months are downloaded; old months are kept in ./data5m.
 2. Rebuilds every breakout setup with the research engine and trains a new model the same way as in the 7-year test.
 3. Safety checks: enough data, and the share of setups the new model would trade is not wildly different from the current model.
@@ -23,6 +25,9 @@ MODEL_FILE, MODEL_PREV = "vis_model.json", "vis_model_prev.json"
 BASE = "https://data.binance.vision/data/futures/um"
 COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "LINK", "AAVE", "NEAR", "PEPE", "SUI", "TAO", "BCH", "XLM", "ARB",
          "ICP", "UNI", "ONDO", "AVAX", "ADA", "DOT", "TRX", "ALGO", "LTC", "CRV"]
+TRAIN_ONLY = ["ZEC", "HYPE", "LIT", "XMR", "VVV", "GRAM", "ENA", "STRK", "ZRO", "WLFI", "TRUMP", "MON", "PUMP", "XPL"]
+TRAIN_FROM = {"LIT": 1766448000000}      # 2025-12-23: before this, Binance's LIT ticker was a different coin (Litentry)
+ALL = COINS + TRAIN_ONLY
 SYM = lambda c: "1000PEPEUSDT" if c == "PEPE" else c + "USDT"
 # Bybit volume / Binance volume, measured Dec 2024 - Dec 2026 (the live bot reads Bybit volume)
 RATIO = {'BTC': 0.476, 'ETH': 0.328, 'SOL': 0.461, 'XRP': 0.501, 'BNB': 0.129, 'DOGE': 0.34, 'LINK': 0.366, 'AAVE': 0.392, 'NEAR': 0.448,
@@ -86,7 +91,7 @@ def update_data():
         if m == 13:
             y, m = y + 1, 1
     days = [(first_of_month + timedelta(days=i)).isoformat() for i in range((today - first_of_month).days)]
-    for c in COINS:
+    for c in ALL:
         s = SYM(c)
         path = os.path.join(DATA, f"{s}.npz")
         rows = {}
@@ -110,7 +115,7 @@ def update_data():
             if b:
                 for r in rows_from_zip(b):
                     rows[r[0]] = r
-        ts = sorted(rows)
+        ts = sorted(t for t in rows if t >= TRAIN_FROM.get(c, 0))
         if ts:
             a = np.array([rows[t] for t in ts])
             np.savez_compressed(path, t=a[:, 0].astype(np.int64), o=a[:, 1], h=a[:, 2], l=a[:, 3], c=a[:, 4], turnover=a[:, 5])
@@ -129,7 +134,7 @@ def export(m, rows, until):
                       [int(nd["feature_idx"]), float(nd["num_threshold"]), int(nd["missing_go_to_left"]), int(nd["left"]), int(nd["right"]), 0])
         trees.append(tr)
     return dict(features=F, base=float(np.ravel(m._baseline_prediction)[0]), trees=trees, trained_rows=int(rows), trained_until=until,
-                threshold=0.6, version=f"v2-{until}")
+                threshold=0.6, version=f"v2.1-{until}", coins_trained=39)
 
 
 def score_json(M, X):
@@ -147,6 +152,16 @@ def score_json(M, X):
     return out
 
 
+def _build_one(s):
+    import pandas as pd
+    import vis_engine as E
+    rows = E.build(s, CFG, E._G["btc"])
+    if not rows:
+        return None
+    keep = F + ["sym", "t", "R_gross", "R_zero"]
+    return pd.DataFrame(rows, columns=list(rows[0].keys()))[keep].dropna(subset=F)   # full precision, same as the live bot
+
+
 def main(dry=False):
     t0 = time.time()
     log("Vis retraining started" + (" (dry run)" if dry else ""))
@@ -154,19 +169,19 @@ def main(dry=False):
     import numpy as np, pandas as pd
     from sklearn.ensemble import HistGradientBoostingRegressor
     import vis_engine as E
-    E.SCALE.update({SYM(c): RATIO[c] for c in COINS})
-    syms = [SYM(c) for c in COINS if os.path.exists(os.path.join(DATA, f"{SYM(c)}.npz"))]
+    E.SCALE.update({SYM(c): RATIO.get(c, 0.37) for c in ALL})     # 0.37 = median volume ratio of the 25 coins
+    syms = [SYM(c) for c in ALL if os.path.exists(os.path.join(DATA, f"{SYM(c)}.npz"))]
+    trade_syms = {SYM(c) for c in COINS}
     log(f"building setups for {len(syms)} coins (this takes a while) ...")
     E._G["cfg"] = CFG; E._G["btc"] = E.btc_frame()
-    import gc
-    keep = F + ["t", "R_gross", "R_zero"]
+    import gc, multiprocessing as mp
     parts = []
-    for s in syms:
-        rows = E.build(s, CFG, E._G["btc"])                 # one coin at a time, kept compact
-        if rows:
-            parts.append(pd.DataFrame(rows, columns=list(rows[0].keys()))[keep].dropna(subset=F))
-        del rows; gc.collect()
-        log(f"  {s}: {len(parts[-1]) if parts else 0:,} setups")
+    # each coin is built in a short-lived helper process, so its memory is fully released afterwards (1 GB servers)
+    with mp.get_context("fork").Pool(1, maxtasksperchild=1) as pool:
+        for s, part in zip(syms, pool.imap(_build_one, syms)):
+            if part is not None and len(part):
+                parts.append(part)
+            log(f"  {s}: {0 if part is None else len(part):,} setups")
     d = pd.concat(parts, ignore_index=True); del parts; E._G.clear(); gc.collect()
     d["dt"] = pd.to_datetime(d.t, unit="ms")
     until = str(d.dt.max())[:10]
@@ -178,19 +193,21 @@ def main(dry=False):
     # out-of-sample check on the last 3 months (information only)
     X = d[F].to_numpy(np.float64); y = d.R_gross.clip(-1.5, 6).to_numpy(); rz = d.R_zero.to_numpy()
     recent_mask = (d.dt >= d.dt.max() - pd.Timedelta(days=91)).to_numpy()
+    traded = d.sym.isin(trade_syms).to_numpy()            # checks below look at the 25 coins the bot actually trades
     n_rows = len(d); del d; gc.collect()
     oos = ""
     if (~recent_mask).sum() > 10000 and recent_mask.sum() > 100:
         mo = HistGradientBoostingRegressor(**HGB).fit(X[~recent_mask], y[~recent_mask])
-        pick = mo.predict(X[recent_mask]) >= 0.6
+        rt = recent_mask & traded
+        pick = mo.predict(X[rt]) >= 0.6
         del mo; gc.collect()
-        oos = (f"last 3 months (model not trained on them): {int(pick.sum())} trades, avg {rz[recent_mask][pick].mean():+.2f}R after costs"
+        oos = (f"last 3 months, 25 traded coins (model not trained on them): {int(pick.sum())} trades, avg {rz[rt][pick].mean():+.2f}R after costs"
                if pick.any() else "last 3 months: no trades")
     m = HistGradientBoostingRegressor(**HGB).fit(X, y)
     M = export(m, n_rows, until)
     del m; gc.collect()
     if old:
-        recent = X[recent_mask]
+        recent = X[recent_mask & traded]
         share_new = float((score_json(M, recent) >= 0.6).mean()); share_old = float((score_json(old, recent) >= 0.6).mean())
         if share_old > 0 and not (share_old / 3 <= share_new <= share_old * 3):
             problems.append(f"new model would trade {share_new * 100:.2f}% of setups vs {share_old * 100:.2f}% now - too different")

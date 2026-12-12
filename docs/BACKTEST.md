@@ -58,8 +58,21 @@ or Binance fees the same signals score under 10%.
 
 ## Out-of-sample check from the production server
 
-The December 2026 retraining dry run trained on everything except the last 91 days. On those 91 days, the setups it picked
-made **52 trades, +1.43R on average after Lighter costs**.
+The December 2026 retraining dry runs trained on everything except the last 91 days. On those 91 days, the setups they picked
+made **52 trades, +1.43R on average after Lighter costs** (v2, 25 coins) and **48 trades, +1.43R** on the 25 traded coins
+(v2.1, learning from 39 coins, 12 Dec 2026).
+
+## Learning from more coins (v2.1)
+
+Adding 14 Lighter coins as training-only examples: $2,000 → **$39,251**, deepest dip **13.7%**, 20 of 70 losing months
+(v2: $36,565, 15.9%, 23 of 71). Details in [RETRAINING.md](RETRAINING.md).
+
+## Traditional markets (rejected)
+
+The same method was tested on gold, silver, WTI and Brent oil, US500, US100 and 7 forex pairs (HistData 1-minute, 2015 – Nov 2026,
+walk-forward). At score ≥ 0.6 it found only 7 trades in 11 years. Even at score ≥ 0.3, $2,000 ended at $1,708 for all markets
+(dip 36%): metals $927, forex $1,852, indices $2,366, oil $3,377 (mostly from 2020). With exchange fees it loses heavily.
+Vis stays crypto-only.
 
 ## Reproduce it yourself: `research/backtest.py`
 
